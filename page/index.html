@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lab 178 - Trabalhando com AWS Lambda</title>
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header>
+    <div class="container">
+      <span class="lab-tag">AWS re/Start - Escola da Nuvem | Lab 178</span>
+      <h1>Trabalhando com AWS Lambda</h1>
+      <p class="subtitle">Solução serverless para extração de dados de vendas em banco MariaDB/MySQL e envio diário de relatórios via Amazon SNS.</p>
+    </div>
+  </header>
+<br>
+  <main class="container">
+    <section>
+      <h2>Objetivo</h2>
+      <p>Fazer o deploy e configurar uma arquitetura serverless baseada em AWS Lambda capaz de consultar dados de pedidos em um banco MariaDB/MySQL hospedado em instância Amazon EC2, utilizando dependências empacotadas em Lambda Layer, parâmetros do Systems Manager Parameter Store, agendamento no EventBridge e entrega de relatórios por e-mail via Amazon SNS.</p>
+    </section>
+
+    <section>
+      <h2>Serviços AWS Utilizados</h2>
+      <div class="services-grid">
+        <div class="service-card">
+          <h3>AWS Lambda</h3>
+          <p>Funções serverless em Python 3.9 (<code>salesAnalysisReport</code> e <code>salesAnalysisReportDataExtractor</code>) e Lambda Layer <code>pymysqlLibrary</code>.</p>
+        </div>
+        <div class="service-card">
+          <h3>AWS IAM</h3>
+          <p>Roles de execução com permissões específicas para CloudWatch Logs, VPC, Parameter Store, SNS e invocação entre funções.</p>
+        </div>
+        <div class="service-card">
+          <h3>Systems Manager</h3>
+          <p>Parameter Store armazenando host, nome do banco, usuário e senha de conexão do MariaDB/MySQL.</p>
+        </div>
+        <div class="service-card">
+          <h3>Amazon SNS e EventBridge</h3>
+          <p>Tópico <code>salesAnalysisReportTopic</code> para envio por e-mail e regra cron agendada de segunda a sábado.</p>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Arquitetura e Fluxo da Solução</h2>
+      <ul>
+        <li><strong>Disparo agendado:</strong> A regra <code>salesAnalysisReportDailyTrigger</code> no Amazon EventBridge aciona a função <code>salesAnalysisReport</code> de segunda a sábado.</li>
+        <li><strong>Consulta e extração:</strong> A função <code>salesAnalysisReport</code> lê as credenciais do banco no Parameter Store e invoca a função <code>salesAnalysisReportDataExtractor</code>, que opera dentro da <code>Cafe VPC</code> e usa a biblioteca <code>PyMySQL</code> via Lambda Layer.</li>
+        <li><strong>Formatação e envio:</strong> Os registros retornados do banco <code>cafe_db</code> são formatados e publicados no tópico SNS <code>salesAnalysisReportTopic</code>, que entrega o relatório por e-mail.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>Configurações Importantes</h2>
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>Recurso</th>
+              <th>Identificador</th>
+              <th>Configuração Aplicada</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Lambda Layer</td>
+              <td><code>pymysqlLibrary</code></td>
+              <td>Pacote <code>pymysql-v3.zip</code>, runtime Python 3.9</td>
+            </tr>
+            <tr>
+              <td>Lambda Extratora</td>
+              <td><code>salesAnalysisReportDataExtractor</code></td>
+              <td>Role <code>salesAnalysisReportDERole</code>, conectada à <code>Cafe VPC</code></td>
+            </tr>
+            <tr>
+              <td>Lambda Orquestradora</td>
+              <td><code>salesAnalysisReport</code></td>
+              <td>Deploy via AWS CLI, variável de ambiente <code>topicARN</code></td>
+            </tr>
+            <tr>
+              <td>Tópico SNS</td>
+              <td><code>salesAnalysisReportTopic</code></td>
+              <td>Tipo Standard, Display name <code>SARTopic</code>, assinatura Email</td>
+            </tr>
+            <tr>
+              <td>Trigger EventBridge</td>
+              <td><code>salesAnalysisReportDailyTrigger</code></td>
+              <td>Schedule expression <code>cron(39 15 ? * MON-SAT *)</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>Problemas Encontrados e Soluções</h2>
+      <p><strong>Erro de timeout na conexão com o banco:</strong> No primeiro teste da função <code>salesAnalysisReportDataExtractor</code>, a execução excedeu o limite de 3 segundos (<code>Task timed out after 3.00 seconds</code>).</p>
+      <p><strong>Solução aplicada:</strong> Liberação da porta TCP <code>3306</code> (MySQL) nas regras de entrada (Inbound Rules) do Security Group da instância EC2, permitindo que a função Lambda dentro da VPC consultasse o banco <code>cafe_db</code> com sucesso.</p>
+    </section>
+
+    <section>
+      <h2>Etapas Realizadas e Resultados</h2>
+      <ol>
+        <li><strong>Revisão de permissões IAM:</strong> Análise das políticas anexadas às roles <code>salesAnalysisReportRole</code> e <code>salesAnalysisReportDERole</code>.</li>
+        <li><strong>Extração de dados:</strong> Criação da layer <code>pymysqlLibrary</code> e da função <code>salesAnalysisReportDataExtractor</code>, correção da regra de rede na porta 3306 e validação com pedidos reais feitos no site da cafeteria.</li>
+        <li><strong>Notificações SNS:</strong> Criação do tópico <code>salesAnalysisReportTopic</code> e confirmação da assinatura por e-mail.</li>
+        <li><strong>Deploy CLI e agendamento:</strong> Criação da função <code>salesAnalysisReport</code> via AWS CLI na instância <code>CLI Host</code>, configuração da variável <code>topicARN</code>, validação do e-mail <em>Daily Sales Analysis Report.</em> e ativação do trigger no EventBridge.</li>
+      </ol>
+    </section>
+
+    <section class="flashcards-section">
+      <h2>Flashcards de Revisão</h2>
+      <div class="flashcard-box">
+        <div class="flashcard-counter" id="card-counter">Cartão 1 de 8</div>
+        <div class="flashcard-question" id="card-question"></div>
+        <div class="flashcard-answer" id="card-answer"></div>
+        <div class="flashcard-controls">
+          <button type="button" id="prev-btn">Anterior</button>
+          <button type="button" class="primary-btn" id="toggle-btn">Mostrar resposta</button>
+          <button type="button" id="next-btn">Próximo</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <p>Documentação técnica desenvolvida por <strong>Bruno Carvalho</strong> - Programa AWS re/Start (Escola da Nuvem).</p>
+      <p><a href="https://github.com/brunogacarvalho/lab-178-trabalhando-com-aws-lambda" target="_blank" rel="noopener">Repositório no GitHub</a> | <a href="https://brunogacarvalho.github.io/aws-indice-labs/" target="_blank" rel="noopener">Catálogo de Laboratórios</a></p>
+    </div>
+  </footer>
+
+  <script>
+    const flashcards = [
+      {
+        q: "Para que serve uma Lambda Layer no AWS Lambda?",
+        a: "Permite empacotar e reutilizar bibliotecas externas ou códigos compartilhados (como o módulo PyMySQL) entre várias funções Lambda sem precisar incluí-los em cada arquivo de deploy."
+      },
+      {
+        q: "Por que a função salesAnalysisReportDataExtractor precisou ser associada a uma VPC, subnet e security group?",
+        a: "Porque ela precisa acessar o banco de dados MariaDB/MySQL hospedado em uma instância EC2 dentro da Cafe VPC."
+      },
+      {
+        q: "O que causou o erro 'Task timed out after 3.00 seconds' no primeiro teste da função extratora?",
+        a: "O Security Group da instância EC2 não possuía regra de entrada liberando tráfego na porta 3306 (MySQL) a partir da função Lambda, impedindo a conexão com o banco."
+      },
+      {
+        q: "Qual política IAM permite que a função salesAnalysisReport invoque a função salesAnalysisReportDataExtractor?",
+        a: "A política AWSLambdaRole anexada à role salesAnalysisReportRole, que concede permissão para invocar outras funções Lambda."
+      },
+      {
+        q: "Onde as informações de conexão com o banco de dados (URL, nome, usuário e senha) ficam armazenadas nesta arquitetura?",
+        a: "No AWS Systems Manager Parameter Store, sendo recuperadas em tempo de execução pela função salesAnalysisReport por meio da permissão AmazonSSMReadOnlyAccess."
+      },
+      {
+        q: "Qual é o papel da variável de ambiente topicARN na função salesAnalysisReport?",
+        a: "Informar ao código Python o identificador exclusivo (ARN) do tópico do Amazon SNS onde o relatório formatado deve ser publicado."
+      },
+      {
+        q: "Qual serviço é utilizado como trigger para executar a função Lambda automaticamente em horários programados?",
+        a: "O Amazon EventBridge (CloudWatch Events), configurado com uma regra do tipo Schedule expression utilizando sintaxe cron."
+      },
+      {
+        q: "Qual política IAM é necessária para que qualquer função Lambda registre seus logs de execução no CloudWatch Logs?",
+        a: "A política AWSLambdaBasicExecutionRole (referenciada no laboratório como AWSLambdaBasicRunRole), que fornece permissões de escrita de logs."
+      }
+    ];
+
+    let currentIndex = 0;
+    const counterEl = document.getElementById("card-counter");
+    const questionEl = document.getElementById("card-question");
+    const answerEl = document.getElementById("card-answer");
+    const toggleBtn = document.getElementById("toggle-btn");
+
+    function renderCard() {
+      const card = flashcards[currentIndex];
+      counterEl.textContent = `Cartão ${currentIndex + 1} de ${flashcards.length}`;
+      questionEl.textContent = card.q;
+      answerEl.textContent = card.a;
+      answerEl.classList.remove("visible");
+      toggleBtn.textContent = "Mostrar resposta";
+    }
+
+    toggleBtn.addEventListener("click", () => {
+      const isVisible = answerEl.classList.toggle("visible");
+      toggleBtn.textContent = isVisible ? "Ocultar resposta" : "Mostrar resposta";
+    });
+
+    document.getElementById("prev-btn").addEventListener("click", () => {
+      currentIndex = (currentIndex - 1 + flashcards.length) % flashcards.length;
+      renderCard();
+    });
+
+    document.getElementById("next-btn").addEventListener("click", () => {
+      currentIndex = (currentIndex + 1) % flashcards.length;
+      renderCard();
+    });
+
+    renderCard();
+  </script>
+</body>
+</html>
