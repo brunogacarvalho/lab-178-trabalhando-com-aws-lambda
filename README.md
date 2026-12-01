@@ -1,4 +1,4 @@
-# Lab 178 - Trabalhando com AWS Lambda
+# Lab 14 - Lab 178 - Trabalhando com AWS Lambda
 
 Documentação do laboratório prático **Trabalhando com AWS Lambda**, realizado durante o programa **AWS re/Start** em parceria com a **Escola da Nuvem**.
 
